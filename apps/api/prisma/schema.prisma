@@ -1,0 +1,135 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Platform {
+  FACEBOOK
+  INSTAGRAM
+}
+
+enum PostStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  QUEUED
+  SCHEDULED
+  PROCESSING
+  PUBLISHED
+  FAILED
+}
+
+enum JobStatus {
+  QUEUED
+  SCHEDULED
+  PROCESSING
+  PUBLISHED
+  FAILED
+}
+
+enum AuditAction {
+  CREATED
+  AI_GENERATED
+  EDITED
+  REGENERATED
+  SUBMITTED
+  APPROVED
+  REJECTED
+  QUEUED
+  SCHEDULED
+  PROCESSING
+  ATTEMPT_FAILED
+  FAILED
+  RETRY_REQUESTED
+  PUBLISHED
+}
+
+model User {
+  id              String            @id @default(cuid())
+  email           String            @unique
+  simulateFailure Boolean           @default(false)
+  createdAt       DateTime          @default(now())
+  posts           Post[]
+  businesses      BusinessProfile[]
+}
+
+model BusinessProfile {
+  id          String @id @default(cuid())
+  ownerId     String
+  name        String
+  description String
+  fingerprint String
+  owner       User   @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  posts       Post[]
+
+  @@unique([ownerId, fingerprint])
+}
+
+model Post {
+  id          String          @id @default(cuid())
+  ownerId     String
+  businessId  String
+  topic       String
+  audience    String
+  tone        String
+  platform    Platform
+  caption     String
+  hashtags    String[]
+  cta         String
+  validation  Json
+  status      PostStatus      @default(DRAFT)
+  version     Int             @default(0)
+  approvedAt  DateTime?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  owner       User            @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  business    BusinessProfile @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  audits      AuditLog[]
+  job         PublishJob?
+
+  @@index([ownerId, status, updatedAt])
+}
+
+model AuditLog {
+  id        Int         @id @default(autoincrement())
+  postId    String
+  action    AuditAction
+  actor     String
+  note      String?
+  createdAt DateTime    @default(now())
+  post      Post        @relation(fields: [postId], references: [id], onDelete: Restrict)
+
+  @@index([postId, id])
+}
+
+model PublishJob {
+  id              String           @id @default(cuid())
+  postId          String           @unique
+  idempotencyKey  String           @unique
+  scheduledAt     DateTime?
+  status          JobStatus
+  attempts        Int              @default(0)
+  attemptLimit    Int              @default(3)
+  retryRequested  Boolean          @default(false)
+  errorStack      String?
+  externalId      String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  post            Post             @relation(fields: [postId], references: [id], onDelete: Restrict)
+  publication     MockPublication?
+
+  @@index([status, updatedAt])
+}
+
+model MockPublication {
+  idempotencyKey String     @id
+  externalId     String     @unique
+  payload        Json
+  createdAt      DateTime   @default(now())
+  job            PublishJob @relation(fields: [idempotencyKey], references: [idempotencyKey], onDelete: Restrict)
+}

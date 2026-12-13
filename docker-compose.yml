@@ -1,0 +1,86 @@
+name: social-ops
+x-backend: &backend
+  build:
+    context: .
+    target: backend
+  init: true
+  restart: unless-stopped
+  environment:
+    DATABASE_URL: postgresql://${POSTGRES_USER:-socialops}:${POSTGRES_PASSWORD:-socialops}@postgres:5432/${POSTGRES_DB:-socialops}
+    REDIS_URL: redis://redis:6379
+    AUTH_SECRET: ${AUTH_SECRET:-local-only-change-this-authentication-secret}
+    COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    DEMO_EMAIL: ${DEMO_EMAIL:-demo@rudra.ai}
+    DEMO_PASSWORD: ${DEMO_PASSWORD:-Demo@1234}
+    AI_PROVIDER: ${AI_PROVIDER:-local}
+    GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.6-flash}
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-socialops}
+      POSTGRES_USER: ${POSTGRES_USER:-socialops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-socialops}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  api:
+    <<: *backend
+    command: ["sh", "-c", "npm run db:deploy && exec node apps/api/dist/server.js"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 4s
+      timeout: 4s
+      retries: 20
+
+  worker:
+    <<: *backend
+    command: ["node", "apps/api/dist/worker.js"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      target: web
+    init: true
+    restart: unless-stopped
+    environment:
+      API_INTERNAL_URL: http://api:4000
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
+  redis-data:

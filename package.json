@@ -1,0 +1,22 @@
+{
+  "name": "social-ops",
+  "private": true,
+  "version": "1.0.0",
+  "engines": { "node": ">=22 <25" },
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev": "concurrently -k -n api,worker,web \"npm run dev -w @social/api\" \"npm run worker:dev -w @social/api\" \"npm run dev -w @social/web\"",
+    "build": "npm run db:generate && npm run build -w @social/api && npm run build -w @social/web",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm test -w @social/api",
+    "test:integration": "npm run test:integration -w @social/api",
+    "db:generate": "npm run db:generate -w @social/api",
+    "db:deploy": "npm run db:deploy -w @social/api"
+  },
+  "devDependencies": { "concurrently": "^9.2.1", "typescript": "^5.9.3" },
+  "overrides": {
+    "postcss": "^8.5.35",
+    "deepmerge-ts": "^8.0.2",
+    "effect": "^3.22.6"
+  }
+}
