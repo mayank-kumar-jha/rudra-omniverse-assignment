@@ -11,7 +11,8 @@ const channels = [
   { value: "BOTH", label: "Both platforms", Icon: Layers },
 ] as const;
 
-export function Composer({ brief, setBrief, provider, loadDemo, demoBusy, demoError, onCreated }: {
+export function Composer({ embedded = false, brief, setBrief, provider, loadDemo, demoBusy, demoError, onCreated }: {
+  embedded?: boolean;
   brief: Brief;
   setBrief: (value: Brief) => void;
   provider: Session["provider"];
@@ -22,6 +23,7 @@ export function Composer({ brief, setBrief, provider, loadDemo, demoBusy, demoEr
 }) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
+  const Heading = embedded ? "h2" : "h1";
   function update<K extends keyof Brief>(key: K, value: Brief[K]) {
     setBrief({ ...brief, [key]: value });
   }
@@ -41,7 +43,7 @@ export function Composer({ brief, setBrief, provider, loadDemo, demoBusy, demoEr
 
   return <>
     <div className="page-head">
-      <div><h1>Create content</h1><p>Turn a business brief into platform-specific drafts.</p></div>
+      <div><Heading>Write a post</Heading><p>Turn a business brief into platform-specific drafts.</p></div>
       <button className="button" onClick={loadDemo} disabled={demoBusy || working}><FolderInput size={16} />Load demo business</button>
     </div>
     <form className="compose-layout" onSubmit={generate}>
@@ -68,7 +70,7 @@ export function Composer({ brief, setBrief, provider, loadDemo, demoBusy, demoEr
         </section>
         <div className="form-actions">
           {(error || demoError) && <p className="message error" role="alert">{error || demoError}</p>}
-          <button className="button primary" disabled={working || demoBusy}>{working ? <LoaderCircle className="spin" size={16} /> : null}{working ? "Generating and checking…" : "Generate drafts"}{working ? null : <ArrowRight size={16} />}</button>
+          <button className="button primary" data-guide-target="generate-drafts" disabled={working || demoBusy}>{working ? <LoaderCircle className="spin" size={16} /> : null}{working ? "Generating and checking…" : "Generate drafts"}{working ? null : <ArrowRight size={16} />}</button>
         </div>
       </div>
       <aside className="panel context-card">

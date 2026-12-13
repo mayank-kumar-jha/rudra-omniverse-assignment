@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
 import { PrismaClient } from "@prisma/client";
 import request from "supertest";
@@ -119,12 +120,49 @@ describe.sequential("publishing API with PostgreSQL, Redis and BullMQ", () => {
     expect(starts[0]).toBeGreaterThanOrEqual(time.getTime() - 100);
     expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(2000);
     expect(starts[2]! - starts[1]!).toBeGreaterThanOrEqual(4000);
-    await agent.patch("/api/settings").send({ simulateFailure: false }).expect(200);
-    await agent.post(postRoute(post.id, "retry")).send({}).expect(202);
+    await agent.post(postRoute(post.id, "retry")).send({ disableSimulation: true }).expect(202);
+    expect((await agent.get("/api/session").expect(200)).body.simulateFailure).toBe(false);
     const finished = await until(post.id, (value) => value.status === "PUBLISHED");
     expect(finished.job?.attempts).toBe(1);
     expect(finished.job?.idempotencyKey).toBe(queued.body.idempotencyKey);
     expect(finished.job?.errorStack).toBeNull();
     expect(await db.mockPublication.count({ where: { idempotencyKey: queued.body.idempotencyKey } })).toBe(1);
   }, 45000);
+
+  it("clears approval after attachment changes and publishes the approved photo once in preview", async () => {
+    const post = await createPost();
+    await agent.post(postRoute(post.id, "approval")).send({ version: post.version, action: "approve" }).expect(200);
+    const photo = await readFile(new URL("../../web/public/fieldwork-coffee.jpg", import.meta.url));
+    const url = postRoute(post.id, "photo");
+    await request(app).get(url).expect(401);
+    await agent.put(url + "?version=1").set("Content-Type", "image/jpeg").send(Buffer.from("not an image")).expect(422);
+    const changed = await agent.put(url + "?version=1").set("Content-Type", "image/jpeg").send(photo).expect(200);
+    expect(changed.body.status).toBe("DRAFT");
+    expect(changed.body.image.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(changed.body.image).not.toHaveProperty("bytes");
+    await agent.get(url).expect("Content-Type", /image\/jpeg/).expect(200);
+    await agent.post(postRoute(post.id, "publish")).send({}).expect(409);
+    await agent.post(postRoute(post.id, "approval")).send({ version: changed.body.version, action: "approve" }).expect(200);
+    const queued = await agent.post(postRoute(post.id, "publish")).send({}).expect(202);
+    await until(post.id, (current) => current.status === "PUBLISHED");
+    const receipt = await db.mockPublication.findUniqueOrThrow({ where: { idempotencyKey: queued.body.idempotencyKey } });
+    expect(receipt.payload).toMatchObject({ image: { sha256: changed.body.image.sha256 } });
+    await agent.delete(url + "?version=" + (await detail(post.id)).version).expect(409);
+  }, 35000);
+
+  it("requires explicit live confirmation and keeps a Meta token private to the session", async () => {
+    const account = { id: "123456789", token: "fake-meta-token-for-integration" };
+    await agent.patch("/api/integrations").send({ mode: "LIVE", facebook: account }).expect(422);
+    const connected = await agent.patch("/api/integrations").send({ mode: "LIVE", consent: true, facebook: account }).expect(200);
+    expect(connected.body.facebookPageId).toBe(account.id);
+    expect(JSON.stringify(connected.body)).not.toContain(account.token);
+    expect(String(connected.headers["set-cookie"] ?? "")).not.toContain(account.token);
+    const post = await createPost();
+    await agent.post(postRoute(post.id, "approval")).send({ version: post.version, action: "approve" }).expect(200);
+    await agent.post(postRoute(post.id, "publish")).send({}).expect(422);
+    expect((await detail(post.id)).job).toBeNull();
+    const other = request.agent(app);
+    await other.post("/api/auth/login").send({ email: config.DEMO_EMAIL, password: config.DEMO_PASSWORD }).expect(200);
+    expect((await other.get("/api/integrations").expect(200)).body.deliveryMode).toBe("MOCK");
+  });
 });

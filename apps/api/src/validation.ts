@@ -33,7 +33,7 @@ export const updateSchema = copySchema.merge(versionSchema);
 export const approvalSchema = versionSchema.extend({ action: z.enum(["submit", "approve", "reject"]), note: text(500).optional() })
   .refine((input) => input.action === "reject" || input.note === undefined, { path: ["note"], message: "Notes are only accepted on rejection." });
 export const regenerateSchema = versionSchema.extend({ instruction: text(400) });
-export const publishSchema = versionSchema.partial().extend({ scheduledAt: z.string().datetime({ offset: true }).optional() });
+export const publishSchema = versionSchema.partial().extend({ scheduledAt: z.string().datetime({ offset: true }).optional(), confirmLive: z.literal(true).optional() });
 export const idSchema = z.string().cuid();
 export const loginSchema = z.object({ email: z.string().trim().email().max(254), password: text(128) }).strict();
 export const settingsSchema = z.object({ simulateFailure: z.boolean() }).strict();

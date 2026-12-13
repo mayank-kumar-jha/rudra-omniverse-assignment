@@ -4,6 +4,7 @@ import type { PrismaClient, PublishJob } from "@prisma/client";
 import type { Config } from "./config.js";
 import type { SocialPublisher } from "./publisher.js";
 import { MockSocialPublisher } from "./publisher.js";
+import type { MetaPublisher } from "./meta-publisher.js";
 
 interface QueueData {
   publishJobId: string;
@@ -17,6 +18,7 @@ export function startPublishing(
   db: PrismaClient,
   config: Pick<Config, "REDIS_URL" | "QUEUE_NAME">,
   publisher: SocialPublisher = new MockSocialPublisher(db),
+  livePublisher?: MetaPublisher,
 ) {
   const producer = new Redis(config.REDIS_URL, { maxRetriesPerRequest: 1, enableOfflineQueue: false });
   const consumer = new Redis(config.REDIS_URL, { maxRetriesPerRequest: null });
@@ -30,7 +32,7 @@ export function startPublishing(
     await db.$transaction(async (tx) => {
       const changed = await tx.publishJob.updateMany({
         where: { id: record.id, status: { in: [...pendingStatuses] }, attempts: { lte: attempt }, retryRequested: false },
-        data: { attempts: attempt, errorStack: error, status: terminal ? "FAILED" : "QUEUED" },
+        data: { attempts: attempt, errorStack: error, status: terminal ? "FAILED" : "QUEUED", ...(terminal ? { liveCredential: null } : {}) },
       });
       if (!changed.count) return;
       await tx.post.update({ where: { id: record.postId }, data: { status: terminal ? "FAILED" : "QUEUED" } });
@@ -43,7 +45,7 @@ export function startPublishing(
 
   async function processJob(job: Job<QueueData, string, "publish">) {
     const record = await db.publishJob.findUnique({
-      where: { id: job.data.publishJobId }, include: { post: true },
+      where: { id: job.data.publishJobId }, include: { post: { include: { image: true } } },
     });
     if (!record || record.idempotencyKey !== job.id) throw new UnrecoverableError("Publishing job has no matching database record.");
     if (record.externalId) return record.externalId;
@@ -68,12 +70,17 @@ export function startPublishing(
     });
 
     try {
-      const { id: postId, ownerId, platform, caption, hashtags, cta } = record.post;
-      const externalId = await publisher.publish({ postId, ownerId, platform, caption, hashtags, cta, idempotencyKey: record.idempotencyKey });
+      const { id: postId, ownerId, platform, caption, hashtags, cta, image } = record.post;
+      const adapter = record.deliveryMode === "LIVE" ? livePublisher : publisher;
+      if (!adapter) throw new UnrecoverableError("Live publishing is not configured on this worker.");
+      const externalId = await adapter.publish({
+        postId, ownerId, platform, caption, hashtags, cta, idempotencyKey: record.idempotencyKey,
+        image: image ?? undefined,
+      });
       await db.$transaction(async (tx) => {
         const changed = await tx.publishJob.updateMany({
           where: { id: record.id, status: { not: "PUBLISHED" } },
-          data: { status: "PUBLISHED", externalId, errorStack: null, retryRequested: false },
+          data: { status: "PUBLISHED", externalId, errorStack: null, retryRequested: false, liveCredential: null },
         });
         if (!changed.count) return;
         await tx.post.update({ where: { id: postId }, data: { status: "PUBLISHED" } });
@@ -81,7 +88,7 @@ export function startPublishing(
       });
       return externalId;
     } catch (error) {
-      await recordFailure(record, attempt, errorText(error), terminalAttempt);
+      await recordFailure(record, attempt, errorText(error), terminalAttempt || error instanceof UnrecoverableError);
       if (terminalAttempt) throw new UnrecoverableError(error instanceof Error ? error.message : String(error));
       throw error;
     }

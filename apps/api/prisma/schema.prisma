@@ -91,8 +91,19 @@ model Post {
   business    BusinessProfile @relation(fields: [businessId], references: [id], onDelete: Restrict)
   audits      AuditLog[]
   job         PublishJob?
+  image       PostImage?
 
   @@index([ownerId, status, updatedAt])
+}
+
+model PostImage {
+  postId    String @id
+  bytes     Bytes
+  sha256    String @db.VarChar(64)
+  width     Int
+  height    Int
+  sizeBytes Int
+  post      Post   @relation(fields: [postId], references: [id], onDelete: Restrict)
 }
 
 model AuditLog {
@@ -107,6 +118,11 @@ model AuditLog {
   @@index([postId, id])
 }
 
+enum DeliveryMode {
+  MOCK
+  LIVE
+}
+
 model PublishJob {
   id              String           @id @default(cuid())
   postId          String           @unique
@@ -118,6 +134,11 @@ model PublishJob {
   retryRequested  Boolean          @default(false)
   errorStack      String?
   externalId      String?
+  deliveryMode    DeliveryMode @default(MOCK)
+  liveCredential  String?
+  liveSessionHash String?
+  submissionStartedAt DateTime?
+  remoteContainerId String?
   createdAt       DateTime         @default(now())
   updatedAt       DateTime         @updatedAt
   post            Post             @relation(fields: [postId], references: [id], onDelete: Restrict)

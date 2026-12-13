@@ -2,12 +2,14 @@ import { createHash, randomInt } from "node:crypto";
 import { setTimeout } from "node:timers/promises";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { Copy, Platform } from "@social/contracts";
+import type { StoredPhoto } from "./photo.js";
 
 export interface PublishPayload extends Copy {
   postId: string;
   platform: Platform;
   ownerId: string;
   idempotencyKey: string;
+  image?: StoredPhoto;
 }
 
 export interface SocialPublisher {
@@ -18,7 +20,8 @@ export class MockSocialPublisher implements SocialPublisher {
   constructor(private db: PrismaClient) {}
 
   async publish(payload: PublishPayload) {
-    const { idempotencyKey, ownerId, ...content } = payload;
+    const { idempotencyKey, ownerId, image, ...copy } = payload;
+    const content = image ? { ...copy, image: { sha256: image.sha256, width: image.width, height: image.height, sizeBytes: image.sizeBytes } } : copy;
     const where = { idempotencyKey };
     const existing = await this.db.mockPublication.findUnique({ where });
     if (existing) return existing.externalId;

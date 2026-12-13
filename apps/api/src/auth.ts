@@ -1,6 +1,7 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import type { CookieOptions, Request } from "express";
 import type { Config } from "./config.js";
+import { readCookie } from "./integrations.js";
 
 const lifetime = 8 * 60 * 60 * 1000;
 export const cookieName = "socialops_session";
@@ -25,8 +26,7 @@ export function createAuth(config: Config) {
       return value + "." + signature(value);
     },
     verify(req: Request) {
-      const raw = req.headers.cookie?.split(";").map((part) => part.trim()).find((part) => part.startsWith(cookieName + "="));
-      const [id, expiry, mac, extra] = raw?.slice(cookieName.length + 1).split(".") ?? [];
+      const [id, expiry, mac, extra] = readCookie(req, cookieName)?.split(".") ?? [];
       if (!id || !expiry || !mac || extra || !/^\d+$/.test(expiry) || Number(expiry) < Date.now()) return null;
       return same(mac, signature(id + "." + expiry)) ? id : null;
     },

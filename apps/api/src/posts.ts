@@ -3,13 +3,22 @@ import { Prisma, type AuditAction, type PrismaClient } from "@prisma/client";
 import type { Brief, ClaimReport, Copy, Platform } from "@social/contracts";
 import type { ContentPipeline } from "./ai.js";
 import { HttpError } from "./errors.js";
+import { normalizePhoto } from "./photo.js";
 import { assertApproved, assertEditable, publishKey, reviewTransition } from "./state.js";
 import type { Decision } from "./validation.js";
 
-export const view = { business: { select: { name: true, description: true } }, job: true } satisfies Prisma.PostInclude;
+export const jobView = {
+  id: true, postId: true, idempotencyKey: true, scheduledAt: true, status: true, attempts: true, attemptLimit: true,
+  retryRequested: true, errorStack: true, externalId: true, createdAt: true, updatedAt: true,
+  deliveryMode: true, submissionStartedAt: true,
+} satisfies Prisma.PublishJobSelect;
+
+export const view = { business: { select: { name: true, description: true } }, job: { select: jobView },
+  image: { select: { sha256: true, width: true, height: true, sizeBytes: true } } } satisfies Prisma.PostInclude;
 export const pageSize = 20;
 
 type Actor = { id: string; email: string };
+type LiveDelivery = { sessionHash: string; seal: (key: string) => string };
 type View = Prisma.PostGetPayload<{ include: typeof view }>;
 
 function storedReport(report: ClaimReport): Prisma.InputJsonObject {
@@ -28,11 +37,11 @@ export class Posts {
     return post;
   }
 
-  async generate(brief: Brief, actor: Actor) {
+  async generate(brief: Brief, actor: Actor, pipeline = this.pipeline) {
     const { target, ...context } = brief;
     const platforms: Platform[] = target === "BOTH" ? ["FACEBOOK", "INSTAGRAM"] : [target];
     const outputs = await Promise.all(platforms.map(async (platform) => ({
-      platform, ...await this.pipeline.generate({ ...context, platform }),
+      platform, ...await pipeline.generate({ ...context, platform }),
     })));
     const fingerprint = createHash("sha256").update(JSON.stringify([brief.name, brief.description])).digest("hex");
 
@@ -64,6 +73,7 @@ export class Posts {
     data: Prisma.PostUpdateManyMutationInput,
     action: AuditAction,
     note?: string,
+    apply?: (tx: Prisma.TransactionClient) => Promise<unknown>,
   ) {
     return this.db.$transaction(async (tx) => {
       const result = await tx.post.updateMany({
@@ -71,6 +81,7 @@ export class Posts {
         data: { ...data, version: { increment: 1 } },
       });
       if (!result.count) throw new HttpError(409, "This post changed. Reload it and try again.");
+      await apply?.(tx);
       await tx.auditLog.create({ data: { postId: post.id, action, actor: actor.email, note } });
       return tx.post.findUniqueOrThrow({ where: { id: post.id }, include: view });
     });
@@ -87,21 +98,39 @@ export class Posts {
     };
   }
 
-  async edit(postId: string, version: number, copy: Copy, actor: Actor) {
+  async photo(postId: string, actor: Actor) {
+    const image = await this.db.postImage.findFirst({ where: { postId, post: { ownerId: actor.id } }, select: { bytes: true } });
+    if (!image) throw new HttpError(404, "This post has no image.");
+    return image.bytes;
+  }
+
+  async changePhoto(postId: string, version: number, actor: Actor, input?: Buffer) {
     const post = await this.get(postId, actor);
     this.checkVersion(post, version);
     assertEditable(post.status);
-    const report = await this.pipeline.validate(this.context(post), copy);
+    const photo = input ? await normalizePhoto(input) : undefined;
+    if (!photo && !post.image) return post;
+    return this.write(post, version, actor, { status: "DRAFT", approvedAt: null }, "EDITED",
+      photo ? (post.image ? "Image replaced" : "Image added") : "Image removed", (tx) =>
+        photo ? tx.postImage.upsert({ where: { postId }, create: { postId, ...photo }, update: photo })
+          : tx.postImage.delete({ where: { postId } }));
+  }
+
+  async edit(postId: string, version: number, copy: Copy, actor: Actor, pipeline = this.pipeline) {
+    const post = await this.get(postId, actor);
+    this.checkVersion(post, version);
+    assertEditable(post.status);
+    const report = await pipeline.validate(this.context(post), copy);
     return this.write(post, version, actor,
       { ...copy, validation: storedReport(report), status: "DRAFT", approvedAt: null }, "EDITED", report.verdict);
   }
 
-  async regenerate(postId: string, version: number, instruction: string, actor: Actor) {
+  async regenerate(postId: string, version: number, instruction: string, actor: Actor, pipeline = this.pipeline) {
     const post = await this.get(postId, actor);
     this.checkVersion(post, version);
     assertEditable(post.status);
     const { caption, hashtags, cta } = post;
-    const { copy, report } = await this.pipeline.generate(this.context(post), {
+    const { copy, report } = await pipeline.generate(this.context(post), {
       instruction, previous: { caption, hashtags, cta }, report: post.validation as unknown as ClaimReport,
     });
     return this.write(post, version, actor,
@@ -117,7 +146,7 @@ export class Posts {
       { status, approvedAt: status === "APPROVED" ? new Date() : null }, actions[decision.action], decision.note);
   }
 
-  async publish(postId: string, requestedTime: string | undefined, actor: Actor, version?: number) {
+  async publish(postId: string, requestedTime: string | undefined, actor: Actor, version?: number, live?: LiveDelivery) {
     const scheduledAt = requestedTime ? new Date(requestedTime) : null;
     const post = await this.get(postId, actor);
     const idempotencyKey = publishKey(post.id, post.platform, scheduledAt);
@@ -127,6 +156,7 @@ export class Posts {
     };
 
     if (post.job) return duplicate(post.job);
+    if (live && post.platform === "INSTAGRAM" && !post.image) throw new HttpError(422, "Live Instagram publishing requires a photo.");
     if (version !== undefined) this.checkVersion(post, version);
     assertApproved(post.status, post.approvedAt);
     if (scheduledAt && scheduledAt.getTime() <= Date.now()) {
@@ -140,12 +170,18 @@ export class Posts {
         data: { status, version: { increment: 1 } },
       });
       if (!updated.count) {
-        const existing = await tx.publishJob.findUnique({ where: { postId } });
+        const existing = await tx.publishJob.findUnique({ where: { postId }, select: jobView });
         if (existing) return duplicate(existing);
         throw new HttpError(409, "The post changed before it could be queued. Reload it and try again.");
       }
 
-      const job = await tx.publishJob.create({ data: { postId, idempotencyKey, scheduledAt, status } });
+      const job = await tx.publishJob.create({
+        data: {
+          postId, idempotencyKey, scheduledAt, status,
+          ...(live ? { deliveryMode: "LIVE", liveSessionHash: live.sessionHash, liveCredential: live.seal(idempotencyKey) } : {}),
+        },
+        select: jobView,
+      });
       await tx.auditLog.create({ data: { postId, action: "QUEUED", actor: actor.email, note: idempotencyKey } });
       if (scheduledAt) {
         await tx.auditLog.create({ data: { postId, action: "SCHEDULED", actor: actor.email, note: scheduledAt.toISOString() } });
@@ -154,19 +190,27 @@ export class Posts {
     });
   }
 
-  async retry(postId: string, actor: Actor) {
+  async retry(postId: string, actor: Actor, binding: string, disableSimulation = false, liveCredential?: string) {
     const post = await this.get(postId, actor);
     if (post.status !== "FAILED" || !post.approvedAt || !post.job) {
       throw new HttpError(409, "Only failed publishing jobs can be retried.");
     }
 
     return this.db.$transaction(async (tx) => {
+      if (post.job?.deliveryMode === "LIVE") {
+        const original = await tx.publishJob.findUniqueOrThrow({ where: { postId }, select: { liveSessionHash: true, submissionStartedAt: true } });
+        if (original.liveSessionHash !== binding) throw new HttpError(403, "Only the session that queued this live post can retry it.");
+        if (original.submissionStartedAt) throw new HttpError(409, "Check the connected Meta account before repeating this delivery.");
+        if (!liveCredential) throw new HttpError(422, "Confirm live retry and connect the correct Meta account first.");
+      } else if (disableSimulation) {
+        await tx.user.update({ where: { id: actor.id }, data: { simulateFailure: false } });
+      }
       const updated = await tx.publishJob.updateMany({
         where: { postId, status: "FAILED", retryRequested: false },
-        data: { retryRequested: true },
+        data: { retryRequested: true, ...(liveCredential ? { liveCredential } : {}) },
       });
       if (updated.count) await tx.auditLog.create({ data: { postId, action: "RETRY_REQUESTED", actor: actor.email } });
-      return tx.publishJob.findUniqueOrThrow({ where: { postId } });
+      return tx.publishJob.findUniqueOrThrow({ where: { postId }, select: jobView });
     });
   }
 }

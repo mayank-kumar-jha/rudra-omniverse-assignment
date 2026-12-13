@@ -1,6 +1,27 @@
 # Relay
 
-Relay is a social content and mock publishing workspace by **Mayank Kumar Jha** for the **Rudra Omniverse** technical assignment. Draft platform-specific copy, check claims against supplied business facts, approve a revision, and publish immediately or schedule it for later.
+Relay is a social content and publishing workspace by **Mayank Kumar Jha** for the **Rudra Omniverse** technical assignment. Draft platform-specific copy, check claims against supplied business facts, approve a revision, and publish immediately or schedule it for later.
+
+## Evaluation links
+
+- [Open the public Relay preview](https://shaft-whenever-proof-somebody.trycloudflare.com/)
+- [Watch or download the 49-second walkthrough (MP4)](https://raw.githubusercontent.com/mayank-kumar-jha/rudra-omniverse-assignment/refs/heads/codex/relay-evaluator/docs/media/relay-demonstration.mp4)
+
+Select **Login as evaluator** to try the publishing workflow. The public preview uses an isolated database and a temporary HTTPS address. It stays available while the preview service is running.
+
+## Screenshots
+
+### Overview and publishing workflow
+
+![Relay Overview with sample drafts, photo artwork, and publishing controls](docs/media/relay-overview.png)
+
+### Photo delivery and claim review
+
+![Published photo post with the publishing status and claim review in the post inspector](docs/media/relay-photo-publishing.png)
+
+### Gemini and live publishing settings
+
+![API settings with the live delivery consent clause and Meta credential fields](docs/media/relay-api-settings.png)
 
 ## Run locally
 
@@ -12,14 +33,27 @@ docker compose up --build
 
 Open [http://localhost:3000](http://localhost:3000) and select **Login as evaluator**. The login form also comes prefilled with `demo@rudra.ai` and `Demo@1234`.
 
-1. Select **Load demo data** on the overview to generate two drafts for Fieldwork Coffee, or select **Load demo business** in Content Studio to review and customize the sample brief first.
-2. Open either draft in **Approval Queue**. Add an unsupported discount to the caption and save to see the claim report change. Use **Regenerate** with **Fix flagged claims** and review the new copy.
-3. Approve and publish one draft. Approve and schedule the other using your local date and time.
-4. Turn on **Simulate API failure** in **Job Logs** before a job runs to exercise all three attempts. Turn it off and select **Retry now** in the failed job inspector.
-5. Search by topic, business, copy, job ID or external ID. Use **Flagged** to focus a post list on unresolved claims.
-6. Choose a week in **Publishing volume** to compare posted and scheduled activity. The chart uses UTC dates and counts records from the publishing database.
+Select **Guide** to see the publishing workflow without leaving Overview.
 
-Local mode uses a deterministic generator and conservative exact-source claim checks. It works without an API key and supports the two regeneration shortcuts. To use the two-stage Gemini pipeline, copy `.env.example` to `.env`, set `AI_PROVIDER=gemini` and enter `GEMINI_API_KEY`. Set `GEMINI_MODEL` to a supported JSON-output model available to your Google project if needed. A Gemini error fails the request and leaves the existing draft or revision intact.
+1. From **Overview**, select **Load demo data** to generate two drafts and open the first. To start from your own brief, select **Write a post**.
+2. In the post panel, review the claim report and use **Add photo** or **Use sample photo**. Images are optional in preview and in live Facebook delivery. Live Instagram requires a photo.
+3. Select **Approve**, then **Publish now** or **Schedule**. The same panel shows job progress and opens technical diagnostics when needed.
+4. To test a failure, turn on **Failure simulation** before publishing. After three attempts, choose **Turn off simulation & retry** in the failed post panel.
+5. **Tools** contains focused approval and job views. **Publishing analytics** on Overview charts scheduled and completed deliveries.
+
+### API settings
+
+- **Gemini** verifies the supplied key for the configured model. Generate content using your own business details. Claim checking covers the text copy.
+- **Publishing preview** uses the mock publisher for text and photos.
+- **Live delivery** uses a Facebook Page ID and Page access token, or an Instagram professional account ID and access token for the Facebook Login Graph API. Configure the app permissions required by Meta. Provide a publicly reachable HTTPS API URL in `META_PUBLIC_MEDIA_URL` for Instagram photo retrieval. The worker signs expiring image URLs. Every live post requires separate confirmation after approval. If the final provider response is uncertain, Relay blocks automatic and manual replay of that job so the evaluator can check Meta first.
+
+Keys and tokens entered in API settings are encrypted and bound to the current authenticated session. Queued live jobs have encrypted delivery credentials that are cleared when delivery completes or reaches a terminal failure. Keep provider keys and company content in a private evaluation deployment.
+
+The sample photo at `apps/web/public/fieldwork-coffee.jpg` was created with built-in ImageGen. Prompt follows.
+
+> Editorial product photo, landscape framing. A warm terracotta ceramic mug of black coffee and a plain folded kraft bag of coffee beans on a warm cream stone counter, with a few beans and soft side-window shadows. Premium independent coffee roaster campaign, realistic texture, restrained styling, subjects toward the right for a cropped product dashboard image. No text, logos, people, or watermarks.
+
+Local mode uses a deterministic generator and conservative exact-source claim checks. It works without an API key and supports the two regeneration shortcuts. To preconfigure Gemini on a private host, copy `.env.example` to `.env`, set `AI_PROVIDER=gemini` and enter `GEMINI_API_KEY`. Set `GEMINI_MODEL` to a supported JSON-output model available to your Google project if needed. A Gemini error fails the request and leaves the existing draft or revision intact.
 
 ### Native development
 
@@ -122,7 +156,7 @@ The integration suite tests the real API, DB migration, Redis and worker togethe
 ## Deploy
 
 1. Apply [render.yaml](render.yaml) as a Render Blueprint. It provisions PostgreSQL, persistent Redis with `noeviction`, the API web service, and the long-running worker. The services apply checked-in migrations.
-2. Create a Vercel project from this repository with **Next.js** as the framework and `apps/web` as the root directory. Enable access to monorepo source files outside the root directory.
+2. Create a **new** Vercel project from this repository and set its production branch to `codex/relay-evaluator`. Keep other projects linked to their current branches. Configure it with **Next.js** as the framework and `apps/web` as the root directory. Enable access to monorepo source files outside the root directory.
 3. Set `API_INTERNAL_URL` in Vercel to the HTTPS URL of the Render API and deploy. Keep the Render cookie setting secure.
 4. For live generation, set `AI_PROVIDER=gemini` and `GEMINI_API_KEY` on the Render services through the dashboard. Use the shared demo account for evaluation. Keep the deployment private when working with confidential business descriptions.
 

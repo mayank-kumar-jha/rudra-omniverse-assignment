@@ -1,10 +1,10 @@
 databases:
-  - name: relay-postgres
+  - name: relay-rudra-evaluator-postgres
     databaseName: relay
     plan: basic-256mb
 
 envVarGroups:
-  - name: relay-runtime
+  - name: relay-rudra-evaluator-runtime
     envVars:
       - key: NODE_VERSION
         value: "22"
@@ -25,14 +25,14 @@ envVarGroups:
 
 services:
   - type: keyvalue
-    name: relay-redis
+    name: relay-rudra-evaluator-redis
     plan: starter
     ipAllowList: []
     maxmemoryPolicy: noeviction
     persistenceMode: journal-snapshot
 
   - type: web
-    name: relay-api
+    name: relay-rudra-evaluator-api
     runtime: node
     plan: starter
     buildCommand: npm ci --include=dev && npm run db:generate && npm run build -w @social/api
@@ -40,31 +40,36 @@ services:
     startCommand: npm run start -w @social/api
     healthCheckPath: /health
     envVars:
-      - fromGroup: relay-runtime
+      - fromGroup: relay-rudra-evaluator-runtime
       - key: DATABASE_URL
         fromDatabase:
-          name: relay-postgres
+          name: relay-rudra-evaluator-postgres
           property: connectionString
       - key: REDIS_URL
         fromService:
           type: keyvalue
-          name: relay-redis
+          name: relay-rudra-evaluator-redis
           property: connectionString
 
   - type: worker
-    name: relay-worker
+    name: relay-rudra-evaluator-worker
     runtime: node
     plan: starter
     buildCommand: npm ci --include=dev && npm run db:generate && npm run build -w @social/api
     startCommand: npm run db:deploy && npm run worker -w @social/api
     envVars:
-      - fromGroup: relay-runtime
+      - fromGroup: relay-rudra-evaluator-runtime
+      - key: META_PUBLIC_MEDIA_URL
+        fromService:
+          type: web
+          name: relay-rudra-evaluator-api
+          envVarKey: RENDER_EXTERNAL_URL
       - key: DATABASE_URL
         fromDatabase:
-          name: relay-postgres
+          name: relay-rudra-evaluator-postgres
           property: connectionString
       - key: REDIS_URL
         fromService:
           type: keyvalue
-          name: relay-redis
+          name: relay-rudra-evaluator-redis
           property: connectionString

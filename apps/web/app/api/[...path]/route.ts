@@ -3,6 +3,34 @@ import { NextRequest, NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
+async function boundedBody(request: NextRequest, limit: number): Promise<ArrayBuffer | null> {
+  const reader = request.body?.getReader();
+  if (!reader) return new ArrayBuffer(0);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > limit) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body.buffer;
+}
+
 async function proxy(request: NextRequest, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
   if (!path.every((part) => /^[a-zA-Z0-9_-]+$/.test(part))) {
@@ -22,8 +50,13 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
     return NextResponse.json({ error: "Cross-origin requests are unavailable." }, { status: 403 });
   }
 
-  const body = write ? await request.text() : undefined;
-  if (body && new TextEncoder().encode(body).length > 24 * 1024) {
+  const photo = request.method === "PUT" && path.length === 3 && path[0] === "posts" && path[2] === "photo";
+  const limit = photo ? 3 * 1024 * 1024 : 24 * 1024;
+  if (Number(request.headers.get("content-length")) > limit) {
+    return NextResponse.json({ error: "Request body is too large." }, { status: 413 });
+  }
+  const body = write ? await boundedBody(request, limit) : undefined;
+  if (body === null) {
     return NextResponse.json({ error: "Request body is too large." }, { status: 413 });
   }
   const upstream = new URL("/api/" + path.join("/") + request.nextUrl.search, process.env.API_INTERNAL_URL ?? "http://127.0.0.1:4000");
@@ -48,4 +81,4 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ path:
   }
 }
 
-export { proxy as GET, proxy as POST, proxy as PATCH };
+export { proxy as GET, proxy as POST, proxy as PATCH, proxy as PUT, proxy as DELETE };

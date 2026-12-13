@@ -39,6 +39,8 @@ export interface PublishJob {
   attemptLimit: number;
   retryRequested: boolean;
   externalId: string | null;
+  deliveryMode: "MOCK" | "LIVE";
+  submissionStartedAt: string | null;
   errorStack: string | null;
   createdAt: string;
   updatedAt: string;
@@ -50,6 +52,13 @@ export interface AuditEvent {
   actor: string;
   note: string | null;
   createdAt: string;
+}
+
+export interface PostPhoto {
+  sha256: string;
+  width: number;
+  height: number;
+  sizeBytes: number;
 }
 
 export interface Post extends Copy {
@@ -65,6 +74,7 @@ export interface Post extends Copy {
   createdAt: string;
   updatedAt: string;
   job: PublishJob | null;
+  image: PostPhoto | null;
 }
 
 export interface PostDetail extends Post {
@@ -94,6 +104,15 @@ export interface Session {
   email: string;
   simulateFailure: boolean;
   provider: "gemini" | "local";
+  deliveryMode: "MOCK" | "LIVE";
+}
+
+export interface ConnectionSettings {
+  geminiConfigured: boolean;
+  deliveryMode: "MOCK" | "LIVE";
+  facebookPageId: string | null;
+  instagramAccountId: string | null;
+  instagramMediaReady: boolean;
 }
 
 export interface Page<T> {

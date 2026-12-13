@@ -15,6 +15,8 @@ const environment = z.object({
   AI_PROVIDER: z.enum(["local", "gemini"]).default("local"),
   GEMINI_API_KEY: z.string().optional(),
   GEMINI_MODEL: z.string().min(1).default("gemini-3.6-flash"),
+  META_GRAPH_VERSION: z.string().regex(/^v\d+\.\d+$/).optional(),
+  META_PUBLIC_MEDIA_URL: z.string().url().startsWith("https://").optional(),
   QUEUE_NAME: z.string().regex(/^[a-zA-Z0-9_-]+$/).default("social-publish"),
 }).refine((value) => value.AI_PROVIDER !== "gemini" || Boolean(value.GEMINI_API_KEY?.trim()), {
   message: "GEMINI_API_KEY is required in Gemini mode.",
@@ -22,7 +24,7 @@ const environment = z.object({
 });
 
 export function readConfig() {
-  return environment.parse(process.env);
+  return environment.parse({ ...process.env, META_PUBLIC_MEDIA_URL: process.env.META_PUBLIC_MEDIA_URL || process.env.RENDER_EXTERNAL_URL });
 }
 
 export type Config = ReturnType<typeof readConfig>;
