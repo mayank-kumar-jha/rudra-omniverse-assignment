@@ -42,6 +42,7 @@ type Step = typeof guideSteps[number];
 type Rect = { left: number; top: number; width: number; height: number };
 type Position = { panel: Rect; spotlight: Rect | null; arrow: number; above: boolean };
 const edge = 12;
+const bottomEdge = 76;
 const gap = 14;
 const fit = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 
@@ -63,7 +64,7 @@ function placePanel(target: DOMRect | undefined, height: number): Position {
   const middle = (left + right) / 2;
   const above = viewportHeight - bottom < height + gap + edge && top > viewportHeight - bottom;
   const panelLeft = fit(middle - width / 2, edge, viewportWidth - width - edge);
-  const panelTop = fit(above ? top - height - gap : bottom + gap, edge, viewportHeight - height - edge);
+  const panelTop = fit(above ? top - height - gap : bottom + gap, edge, viewportHeight - height - bottomEdge);
   return {
     panel: { left: panelLeft, top: panelTop, width, height },
     spotlight: { left, top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) },
@@ -93,7 +94,7 @@ export function GuideTour({ index, goTo, onClose }: {
     if (!panel) return;
     const target = findTarget(step);
     const bounds = target?.getBoundingClientRect();
-    if (bounds && (bounds.top < 76 || bounds.bottom > window.innerHeight - 76)) {
+    if (bounds && (bounds.top < 76 || bounds.bottom > window.innerHeight - 96)) {
       target?.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
     }
 
