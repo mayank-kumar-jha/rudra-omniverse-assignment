@@ -325,7 +325,7 @@ export function Workspace() {
         </details>
       </nav>
       <div className="top-actions">
-        <button className="button small api-button" type="button" aria-label="API settings" aria-haspopup="dialog" onClick={() => setApiSettingsOpen(true)}><KeyRound size={15} /><span>API settings</span></button>
+        <button className="button small api-button" type="button" data-guide-target="api-settings" aria-label="API settings" aria-haspopup="dialog" onClick={() => setApiSettingsOpen(true)}><KeyRound size={15} /><span>API settings</span></button>
         <button className="button small guide-button" type="button" aria-label="Guide" aria-haspopup="dialog" ref={guideButton} onClick={openGuide}>
           <CircleHelp size={16} /><span>Guide</span>
         </button>

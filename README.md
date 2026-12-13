@@ -4,10 +4,10 @@ Relay is a social content and publishing workspace by **Mayank Kumar Jha** for t
 
 ## Evaluation links
 
-- [Open the public Relay preview](https://shaft-whenever-proof-somebody.trycloudflare.com/)
+- [Open the live Relay app](https://relay-rudra-evaluator.netlify.app/)
 - [Watch or download the 49-second walkthrough (MP4)](https://raw.githubusercontent.com/mayank-kumar-jha/rudra-omniverse-assignment/refs/heads/codex/relay-evaluator/docs/media/relay-demonstration.mp4)
 
-Select **Login as evaluator** to try the publishing workflow. The public preview uses an isolated database and a temporary HTTPS address. It stays available while the preview service is running.
+Select **Login as evaluator** to try the publishing workflow. The live evaluation deployment runs `apps/web` on Netlify backed by an isolated Express API, BullMQ worker, PostgreSQL, and Redis stack on Railway (`codex/relay-evaluator`).
 
 ## Screenshots
 

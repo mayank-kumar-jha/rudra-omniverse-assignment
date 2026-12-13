@@ -30,6 +30,12 @@ export const guideSteps = [
     title: "Test how recovery works",
     description: "In preview mode, enable Failure simulation before publishing. Use Turn off simulation & retry on the failed post to recover from the same panel."
   },
+  {
+    screen: "overview",
+    target: "api-settings",
+    title: "Fill API settings for real use",
+    description: "Open API settings to add your Gemini API key for live generation and claim checks, or switch delivery to Live mode with your Facebook Page or Instagram account credentials."
+  },
 ] as const;
 
 type Step = typeof guideSteps[number];
